@@ -9,6 +9,8 @@
     <Copyright>Copyright (c) 2026 yukkuri__aoba (MIT License)</Copyright>
     <DebugType>none</DebugType>
     <Deterministic>true</Deterministic>
+    <!-- 同じソースから誰がビルドしても同じ DLL になるよう、コミット番号を埋め込まない -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <PathMap>$(MSBuildProjectDirectory)=.</PathMap>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
     <GameDir Condition="'$(GameDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\My Winter Car</GameDir>
