@@ -1,0 +1,3 @@
+# どの環境で取得しても同じ DLL ができるように、改行を固定する
+* text=auto eol=lf
+*.png binary

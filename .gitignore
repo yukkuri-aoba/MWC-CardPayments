@@ -1,0 +1,11 @@
+# ビルドの生成物 (配布は Nexus Mods)
+bin/
+obj/
+/dist/
+
+# 手元の作業用
+/images/
+/nexus/
+/pictures/
+/tools/fuzz/
+/SmoothReverse/

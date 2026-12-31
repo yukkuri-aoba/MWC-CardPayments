@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net35</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>CardPayments</AssemblyName>
+    <RootNamespace>CardPayments</RootNamespace>
+    <Version>1.4.4</Version>
+    <Company>yukkuri__aoba</Company>
+    <Copyright>Copyright (c) 2026 yukkuri__aoba (MIT License)</Copyright>
+    <DebugType>none</DebugType>
+    <Deterministic>true</Deterministic>
+    <PathMap>$(MSBuildProjectDirectory)=.</PathMap>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <GameDir Condition="'$(GameDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\My Winter Car</GameDir>
+    <Managed>$(GameDir)\mywintercar_Data\Managed</Managed>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <Reference Include="UnityEngine"><HintPath>$(Managed)\UnityEngine.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="PlayMaker"><HintPath>$(Managed)\PlayMaker.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Assembly-CSharp"><HintPath>$(Managed)\Assembly-CSharp.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="ES2"><HintPath>$(Managed)\ES2.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="MSCLoader"><HintPath>$(Managed)\MSCLoader.dll</HintPath><Private>false</Private></Reference>
+    <EmbeddedResource Include="Resources\terminal.obj" LogicalName="terminal.obj" />
+    <EmbeddedResource Include="Resources\terminal.png" LogicalName="terminal.png" />
+  </ItemGroup>
+</Project>
