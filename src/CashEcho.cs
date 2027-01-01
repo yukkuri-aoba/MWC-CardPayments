@@ -20,10 +20,14 @@ namespace CardPayments
         private static int raisedFrame;
         private static HudMask mask;
 
+        /// <summary>上乗せを始めたときと戻したときに呼ばれる。</summary>
+        public static event System.Action Changed;
+
         /// <summary>ゲームの読み込みごとに 1 回呼ぶ。端末は LOD で止まることがあるので、期限は専用のオブジェクトで見る。</summary>
         public static void Init()
         {
             cash = null;
+            Changed = null; // 前に読み込んだゲームの店は、もうない
             mask = new HudMask(FindHud());
             new GameObject("CardPaymentsCashEcho").AddComponent<CashEcho>();
         }
@@ -50,6 +54,7 @@ namespace CardPayments
             raisedFrame = frame;
             if (mask != null)
                 mask.Begin(money, original, raised);
+            OnChanged();
         }
 
         public static bool Active { get { return cash != null; } }
@@ -67,6 +72,13 @@ namespace CardPayments
             // 間に別の増減があればそれを残す。なければ計算誤差を出さないよう元の値をそのまま入れる
             cash.Value = cash.Value == raised ? original : cash.Value - extra;
             cash = null;
+            OnChanged();
+        }
+
+        private static void OnChanged()
+        {
+            if (Changed != null)
+                Changed();
         }
 
         public static void Tick(int frame, float now)

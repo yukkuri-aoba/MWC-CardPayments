@@ -4,7 +4,8 @@ using HutongGames.PlayMaker.Actions;
 namespace CardPayments
 {
     // 元のアクションを「同じ位置で」置き換える派生クラス。
-    // カード払い中だけ参照先を所持金 (PlayerMoney) から口座残高に差し替え、それ以外は元の動作のまま。
+    // カード払いの処理中だけ PaymentSite がレジに入れ、終わったら元のアクションを戻す。
+    // CardMode の間は参照先を所持金 (PlayerMoney) から口座残高に替え、そうでなければ元の動作のまま。
     // アクションの追加や削除をしないので、インデックスで FSM をいじる他の MOD と衝突しにくい。
 
     internal interface ICardHook
@@ -34,6 +35,8 @@ namespace CardPayments
         {
             if (!Site.CardMode)
             {
+                // カードの支払い直前に現金でも払おうとしたとき、上乗せ分まで手持ちに数えると、足りなくても買えてしまう
+                CashEcho.Drop();
                 base.OnEnter();
                 return;
             }

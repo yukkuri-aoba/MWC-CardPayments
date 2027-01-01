@@ -9,7 +9,7 @@ namespace CardPayments
         public override string ID => "CardPayments";
         public override string Name => "Card Payments";
         public override string Author => "yukkuri__aoba";
-        public override string Version => "1.4.4";
+        public override string Version => "1.4.5";
         public override string Description => "Adds bank card terminals next to cash registers. Made with the help of Claude Opus 5.6 (contains AI generated code).";
         public override Game SupportedGames => Game.MyWinterCar;
 

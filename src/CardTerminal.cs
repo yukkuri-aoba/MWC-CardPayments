@@ -45,10 +45,13 @@ namespace CardPayments
         private static FsmBool guiUse;
         private static FsmGameObject playerCamera;
         private static string insertPrompt, takePrompt;
+        /// <summary>最後にカードを入れた端末。</summary>
+        private static CardTerminal cardHolder;
 
         /// <summary>ゲームの読み込みごとに 1 回、端末を作る前に呼ぶ。</summary>
         public static void Init()
         {
+            cardHolder = null;
             guiInteraction = FsmVariables.GlobalVariables.FindFsmString("GUIinteraction");
             guiUse = FsmVariables.GlobalVariables.FindFsmBool("GUIuse");
             playerCamera = FsmVariables.GlobalVariables.FindFsmGameObject("POV");
@@ -133,6 +136,23 @@ namespace CardPayments
 
         private void Update()
         {
+            try
+            {
+                Step();
+            }
+            catch (System.Exception e)
+            {
+                // この端末だけを止める。続けると毎フレーム失敗してログが膨らみ、レジもカード払いのまま戻らないおそれがある
+                site.EndCard();
+                enabled = false;
+                Debug.LogException(e);
+                ModConsole.Warning("[Card Payments] The card terminal at " + site.Config.Name + " stopped because of an error. You can still pay with cash.");
+                lcd.Show(null, Messages.Cancelled, false);
+            }
+        }
+
+        private void Step()
+        {
             site.Tick();
             receipt.SetInstalled(Options.PrintReceipts); // 離れていても見えるので、距離に関係なく反映する
 
@@ -162,7 +182,14 @@ namespace CardPayments
                     if (accepts && aimed)
                         prompt = insertPrompt;
                     if (accepts && clicked)
+                    {
+                        // カードは 1 枚なので、ほかの端末に入れたままなら抜いてくる。
+                        // PSK の売店と郵便のように近いと、打った番号が両方に届いて二重に支払ってしまう
+                        if (cardHolder != null && cardHolder != this)
+                            cardHolder.TakeCardBack();
+                        cardHolder = this;
                         SetPhase(Phase.Inserting);
+                    }
                     break;
 
                 case Phase.Inserting:
@@ -208,8 +235,10 @@ namespace CardPayments
                         Eject(null, Messages.Cancelled);
                         break;
                     }
-                    site.BeginCard();
-                    SetPhase(Phase.Paying);
+                    if (site.BeginCard())
+                        SetPhase(Phase.Paying);
+                    else
+                        Eject(null, Messages.Cancelled);
                     break;
 
                 case Phase.Paying:
@@ -287,7 +316,19 @@ namespace CardPayments
 
         private void FinishVerification()
         {
-            if (!Bank.VerifyPin(pin))
+            bool correct;
+            try
+            {
+                correct = Bank.VerifyPin(pin);
+            }
+            catch (System.Exception e) // セーブファイルを読めない。ここで終えないと、毎フレーム失敗してログが膨らむ
+            {
+                Debug.LogException(e);
+                Sounds.Failure(transform);
+                Eject(null, Messages.Cancelled);
+                return;
+            }
+            if (!correct)
             {
                 Sounds.Failure(transform);
                 Eject(null, Messages.WrongPin);
@@ -300,7 +341,11 @@ namespace CardPayments
             }
             if (!site.Config.HasTotal)
             {
-                site.BeginCard();
+                if (!site.BeginCard())
+                {
+                    Eject(null, Messages.Cancelled);
+                    return;
+                }
                 SetPhase(Phase.WaitingOrder);
                 lcd.Show("OK", Messages.PlaceOrder, false);
                 Sounds.Success(transform);
@@ -335,6 +380,12 @@ namespace CardPayments
         {
             ShowPrompt(null);
             receipt.Clear();
+            TakeCardBack();
+        }
+
+        /// <summary>どの段階でも、カードを回収して待機に戻す。</summary>
+        private void TakeCardBack()
+        {
             if (phase == Phase.Idle)
                 return;
             // 会計がレジに受け付けられた後なら、引き落としは最後まで進める

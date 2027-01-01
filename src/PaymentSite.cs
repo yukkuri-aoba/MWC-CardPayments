@@ -7,13 +7,26 @@ using UnityEngine;
 
 namespace CardPayments
 {
-    /// <summary>1 つの店の支払い処理。ゲーム本体のレジ FSM をカード払いに対応させる。</summary>
+    /// <summary>
+    /// 1 つの店の支払い処理。ゲーム本体のレジ FSM をカード払いに対応させる。
+    /// 所持金を見るアクションを差し替えるのは、カード払いの処理中だけ。ふだんの現金払いはゲーム本来の部品だけで動くので、
+    /// この MOD に問題があっても巻き込まない。
+    /// </summary>
     internal sealed class PaymentSite
     {
         private const string PayEvent = "MWC_CARDPAYMENT";
         private const string CashVariable = "PlayerMoney";
 
+        /// <summary>差し替え中のアクション 1 つ分。</summary>
+        private struct Hook
+        {
+            public FsmState State;
+            public FsmStateAction Original, Card;
+        }
+
         private readonly PlayMakerFSM[] fsms;
+        private readonly List<Hook> hooks = new List<Hook>();
+        private bool hooked, cardMode;
         /// <summary>所持金の確認をしている (= 客が直接操作する) FSM。</summary>
         private readonly List<PlayMakerFSM> counters = new List<PlayMakerFSM>();
         private readonly FsmFloat due;
@@ -28,7 +41,15 @@ namespace CardPayments
         public SiteConfig Config { get; private set; }
 
         /// <summary>true の間、この店の支払いは所持金ではなく口座から引かれる。</summary>
-        public bool CardMode { get; private set; }
+        public bool CardMode
+        {
+            get { return cardMode; }
+            private set
+            {
+                cardMode = value;
+                UpdateHooks();
+            }
+        }
 
         /// <summary>直近の BeginCard 以降に引き落とされた金額 (未払いなら null)。</summary>
         public float? Charged { get; private set; }
@@ -44,7 +65,7 @@ namespace CardPayments
             foreach (PlayMakerFSM fsm in fsms)
             {
                 fsm.Fsm.InitData(); // 非アクティブな FSM もここでアクションを読み込ませる (2 回目以降は何もしない)
-                charges += InstallHooks(fsm);
+                charges += FindCashActions(fsm);
             }
             if (counters.Count == 0 || charges == 0)
                 throw new Exception("payment actions not found");
@@ -58,6 +79,7 @@ namespace CardPayments
                 if (config.LogDelivery)
                     delivery = new DeliveryLog(config.Name, fsms[0]);
             }
+            CashEcho.Changed += UpdateHooks;
         }
 
         private static PlayMakerFSM[] LocateFsms(SiteConfig config)
@@ -68,37 +90,82 @@ namespace CardPayments
             return result;
         }
 
-        /// <returns>差し替えた「引き落とし」アクションの数。</returns>
-        private int InstallHooks(PlayMakerFSM fsm)
+        /// <returns>所持金からの「引き落とし」アクションの数。</returns>
+        private int FindCashActions(PlayMakerFSM fsm)
         {
             int charges = 0;
             foreach (FsmState state in fsm.FsmStates)
             {
-                FsmStateAction[] actions = state.Actions;
-                for (int i = 0; i < actions.Length; i++)
+                foreach (FsmStateAction action in state.Actions)
                 {
-                    FloatCompare compare = actions[i] as FloatCompare;
-                    FloatSubtract subtract = actions[i] as FloatSubtract;
-                    FloatOperator op = actions[i] as FloatOperator;
-                    if (compare != null && IsCash(compare.float2))
+                    FsmStateAction card = ForCard(action);
+                    if (card is CardFloatCompare)
                     {
-                        actions[i] = new CardFloatCompare(compare, this);
                         if (!counters.Contains(fsm))
                             counters.Add(fsm);
                     }
-                    else if (subtract != null && IsCash(subtract.floatVariable))
-                    {
-                        actions[i] = new CardFloatSubtract(subtract, this);
+                    else if (card != null)
                         charges++;
-                    }
-                    else if (op != null && op.operation == FloatOperator.Operation.Subtract && IsCash(op.float1) && IsCash(op.storeResult))
-                    {
-                        actions[i] = new CardFloatOperator(op, this);
-                        charges++;
-                    }
                 }
             }
             return charges;
+        }
+
+        /// <summary>所持金を見る・減らすアクションなら、そのカード払い版を返す。ほかは null。</summary>
+        private FsmStateAction ForCard(FsmStateAction action)
+        {
+            FloatCompare compare = action as FloatCompare;
+            if (compare != null)
+                return IsCash(compare.float2) ? new CardFloatCompare(compare, this) : null;
+            FloatSubtract subtract = action as FloatSubtract;
+            if (subtract != null)
+                return IsCash(subtract.floatVariable) ? new CardFloatSubtract(subtract, this) : null;
+            FloatOperator op = action as FloatOperator;
+            if (op != null && op.operation == FloatOperator.Operation.Subtract && IsCash(op.float1) && IsCash(op.storeResult))
+                return new CardFloatOperator(op, this);
+            return null;
+        }
+
+        /// <summary>
+        /// カード払いの間と、所持金を上乗せしている間 (どの店のレジも、上乗せ分を手持ちに数えてはいけない) だけ差し替える。
+        /// ほかの MOD があとからアクションを足したり入れ替えたりしても合うように、毎回いまの並びから探す。
+        /// </summary>
+        private void UpdateHooks()
+        {
+            bool wanted = cardMode || CashEcho.Active;
+            if (hooked == wanted)
+                return;
+            hooked = wanted;
+            if (!wanted)
+            {
+                foreach (Hook hook in hooks)
+                    Replace(hook.State, hook.Card, hook.Original);
+                hooks.Clear();
+                return;
+            }
+            foreach (PlayMakerFSM fsm in fsms)
+            {
+                if (fsm == null)
+                    continue;
+                foreach (FsmState state in fsm.FsmStates)
+                {
+                    foreach (FsmStateAction action in state.Actions)
+                    {
+                        FsmStateAction card = ForCard(action);
+                        if (card != null)
+                            hooks.Add(new Hook { State = state, Original = action, Card = card });
+                    }
+                }
+            }
+            foreach (Hook hook in hooks)
+                Replace(hook.State, hook.Original, hook.Card);
+        }
+
+        private static void Replace(FsmState state, FsmStateAction from, FsmStateAction to)
+        {
+            int index = Array.IndexOf(state.Actions, from);
+            if (index >= 0)
+                state.Actions[index] = to;
         }
 
         private static bool IsCash(FsmFloat variable)
@@ -131,8 +198,8 @@ namespace CardPayments
                     continue;
                 foreach (FsmStateAction action in state.Actions)
                 {
-                    CardFloatCompare compare = action as CardFloatCompare;
-                    if (compare == null || compare.greaterThan == null)
+                    FloatCompare compare = action as FloatCompare;
+                    if (compare == null || !IsCash(compare.float2) || compare.greaterThan == null)
                         continue;
                     foreach (FsmTransition transition in state.Transitions)
                     {
@@ -188,11 +255,17 @@ namespace CardPayments
         }
 
         /// <summary>以後の支払いを口座払いにする。合計が出ているレジならそのまま会計を始める。</summary>
-        public void BeginCard()
+        /// <returns>引き落とし処理が見つからず、カードでは払えないときは false。</returns>
+        public bool BeginCard()
         {
             Charged = null;
             leftPayable = false;
             CardMode = true;
+            if (!hooks.Exists(h => !(h.Card is CardFloatCompare)))
+            {
+                EndCard();
+                return false;
+            }
             if (Config.HasTotal)
             {
                 // ゲームのレジは「かごの何番目まで出したか」を次の会計まで覚えている。前の会計が途中で止められていると
@@ -204,6 +277,7 @@ namespace CardPayments
                     Debug.LogException(error);
                 Tick();
             }
+            return true;
         }
 
         /// <summary>会計処理がレジ側に受け付けられたか。</summary>
